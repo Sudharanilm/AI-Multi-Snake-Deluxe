@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Multi-Snake Deluxe</title>
+<style>
+body {
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  height:100vh; margin:0; font-family:Arial,sans-serif;
+  background: linear-gradient(135deg,#1a2a6c,#b21f1f,#fdbb2d); color:#fff;
+}
+canvas {border:4px solid #fff; border-radius:12px; background:#000; touch-action:none; margin:20px 0;}
+.controls button {
+  margin:0 5px; padding:8px 16px; font-size:16px; cursor:pointer;
+  border:none; border-radius:6px; background:#fff; color:#222; font-weight:bold;
+}
+h1{text-shadow:2px 2px 5px #000;margin:10px 0 0 0;}
+.scoreboard{margin:5px;}
+</style>
+</head>
+<body>
+<h1>AI Multi-Snake Deluxe</h1>
+<div class="controls">
+<button onclick="startGame('slow')">Slow</button>
+<button onclick="startGame('medium')">Medium</button>
+<button onclick="startGame('fast')">Fast</button>
+<button onclick="pauseGame()">Pause</button>
+<button onclick="resumeGame()">Resume</button>
+<button onclick="restartGame()">Restart</button>
+</div>
+<div class="scoreboard" id="scoreboard"></div>
+<div class="scoreboard" id="highscoreboard"></div>
+<canvas id="gameCanvas" width="500" height="500"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const gridSize=20;
+const tileCountX=canvas.width/gridSize;
+const tileCountY=canvas.height/gridSize;
+
+let snakes=[], fruits=[], gameInterval, isPaused=false, highScore=0;
+
+// Swipe detection
+let startX=null, startY=null;
+
+// Colors
+const snakeColors = [
+  ['#00ff00','#00cc00','#009900','#006600'], // Player
+  ['#00ffff','#00cccc','#009999','#006666'], // AI 1
+  ['#ff00ff','#cc00cc','#990099','#660066'], // AI 2
+];
+const fruitColors=['#ff0000','#ffa500','#ffff00','#ff69b4','#00ffff'];
+
+// Initialize snakes
+function initSnakes(){
+  snakes=[
+    { body:[{x:5,y:5}], dir:{x:1,y:0}, color:snakeColors[0], score:0, isPlayer:true, dead:false },
+    { body:[{x:15,y:15}], dir:{x:-1,y:0}, color:snakeColors[1], score:0, isPlayer:false, dead:false },
+    { body:[{x:25,y:25}], dir:{x:0,y:-1}, color:snakeColors[2], score:0, isPlayer:false, dead:false }
+  ];
+}
+
+// Place multiple fruits
+function placeFruits(count=5){
+  fruits=[];
+  while(fruits.length<count){
+    let f={x:Math.floor(Math.random()*tileCountX),y:Math.floor(Math.random()*tileCountY)};
+    if(snakes.some(s=>s.body.some(seg=>seg.x===f.x && seg.y===f.y))||fruits.some(fr=>fr.x===f.x && fr.y===f.y)) continue;
+    fruits.push(f);
+  }
+}
+
+// Start game
+function startGame(speed){
+  clearInterval(gameInterval);
+  isPaused=false;
+  initSnakes();
+  placeFruits(5);
+  updateScoreboard();
+  updateHighScore();
+
+  let interval=200;
+  if(speed==='slow') interval=300;
+  if(speed==='medium') interval=200;
+  if(speed==='fast') interval=100;
+
+  gameInterval=setInterval(gameLoop,interval);
+}
+
+function pauseGame(){ isPaused=true; }
+function resumeGame(){ isPaused=false; }
+function restartGame(){ startGame('medium'); }
+
+// AI logic to move towards nearest fruit
+function moveAI(snake){
+  if(snake.dead) return;
+  if(fruits.length===0) return;
+
+  let head=snake.body[0];
+  let target=fruits.reduce((closest,f)=>{
+    let d=Math.abs(f.x-head.x)+Math.abs(f.y-head.y);
+    if(!closest || d<closest.d) return {fruit:f,d:d}; else return closest;
+  },null).fruit;
+
+  if(target){
+    let dx=target.x-head.x;
+    let dy=target.y-head.y;
+    if(Math.abs(dx)>Math.abs(dy)){
+      snake.dir.x=dx>0?1:-1; snake.dir.y=0;
+    }else{
+      snake.dir.x=0; snake.dir.y=dy>0?1:-1;
+    }
+  }
+}
+
+// Main game loop
+function gameLoop(){
+  if(!isPaused){
+    update();
+    draw();
+  }
+}
+
+// Update snakes
+function update(){
+  snakes.forEach(snake=>{
+    if(!snake.isPlayer) moveAI(snake);
+    if(snake.dead) return;
+
+    let head={x:snake.body[0].x+snake.dir.x, y:snake.body[0].y+snake.dir.y};
+
+    // Wall collision
+    if(head.x<0||head.x>=tileCountX||head.y<0||head.y>=tileCountY) snake.dead=true;
+
+    // Self collision
+    if(snake.body.some(seg=>seg.x===head.x&&seg.y===head.y)) snake.dead=true;
+
+    // Collision with other snakes
+    snakes.forEach(other=>{
+      if(other!==snake && other.body.some(seg=>seg.x===head.x && seg.y===head.y)){
+        snake.dead=true;
+      }
+    });
+
+    if(!snake.dead){
+      snake.body.unshift(head);
+
+      // Eat fruits
+      let fruitIndex=fruits.findIndex(f=>f.x===head.x && f.y===head.y);
+      if(fruitIndex!==-1){
+        snake.score++;
+        fruits.splice(fruitIndex,1);
+        placeFruits(1);
+        updateScoreboard();
+        updateHighScore();
+      }else{
+        snake.body.pop();
+      }
+    }
+  });
+}
+
+// Draw
+function draw(){
+  ctx.fillStyle='#000';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // Fruits
+  fruits.forEach(f=>{
+    ctx.fillStyle=fruitColors[Math.floor(Math.random()*fruitColors.length)];
+    ctx.beginPath();
+    ctx.arc(f.x*gridSize+gridSize/2,f.y*gridSize+gridSize/2,gridSize/2-2,0,Math.PI*2);
+    ctx.fill();
+  });
+
+  // Snakes
+  snakes.forEach(snake=>{
+    snake.body.forEach((seg,index)=>{
+      ctx.fillStyle=snake.color[index%snake.color.length];
+      ctx.fillRect(seg.x*gridSize,seg.y*gridSize,gridSize,gridSize);
+    });
+  });
+
+  // Game over overlay if player dead
+  if(snakes[0].dead){
+    ctx.fillStyle='rgba(0,0,0,0.7)';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#fff';
+    ctx.font='30px Arial';
+    ctx.fillText('GAME OVER', canvas.width/2-100, canvas.height/2);
+    ctx.font='20px Arial';
+    ctx.fillText('Press Restart to Play', canvas.width/2-100, canvas.height/2+40);
+  }
+
+  if(isPaused){
+    ctx.fillStyle='rgba(0,0,0,0.5)';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#fff';
+    ctx.font='30px Arial';
+    ctx.fillText('PAUSED', canvas.width/2-60, canvas.height/2);
+  }
+}
+
+// Scoreboard
+function updateScoreboard(){
+  document.getElementById('scoreboard').innerHTML=snakes.map((s,i)=>`Snake ${i+1}: ${s.score}`).join(' | ');
+}
+
+// High Score
+function updateHighScore(){
+  let maxScore=Math.max(...snakes.map(s=>s.score));
+  if(maxScore>highScore) highScore=maxScore;
+  document.getElementById('highscoreboard').innerHTML=`High Score: ${highScore}`;
+}
+
+// Player keyboard control (Arrow keys)
+document.addEventListener('keydown',e=>{
+  let snake=snakes[0];
+  switch(e.key){
+    case "ArrowUp": if(snake.dir.y===0){ snake.dir={x:0,y:-1}; } break;
+    case "ArrowDown": if(snake.dir.y===0){ snake.dir={x:0,y:1}; } break;
+    case "ArrowLeft": if(snake.dir.x===0){ snake.dir={x:-1,y:0}; } break;
+    case "ArrowRight": if(snake.dir.x===0){ snake.dir={x:1,y:0}; } break;
+  }
+});
+
+// Swipe / Touch
+canvas.addEventListener('mousedown', e=>{ startX=e.clientX; startY=e.clientY; });
+canvas.addEventListener('mouseup', e=>{ handleSwipe(e.clientX,e.clientY); });
+canvas.addEventListener('touchstart', e=>{ startX=e.touches[0].clientX; startY=e.touches[0].clientY; });
+canvas.addEventListener('touchend', e=>{ handleSwipe(e.changedTouches[0].clientX,e.changedTouches[0].clientY); });
+
+function handleSwipe(endX,endY){
+  let dx=endX-startX, dy=endY-startY;
+  let snake=snakes[0];
+  if(Math.abs(dx)>Math.abs(dy)){
+    if(dx>0 && snake.dir.x===0) snake.dir={x:1,y:0};
+    if(dx<0 && snake.dir.x===0) snake.dir={x:-1,y:0};
+  }else{
+    if(dy>0 && snake.dir.y===0) snake.dir={x:0,y:1};
+    if(dy<0 && snake.dir.y===0) snake.dir={x:0,y:-1};
+  }
+}
+
+// Start medium speed by default
+startGame('medium');
+</script>
+</body>
+</html>
